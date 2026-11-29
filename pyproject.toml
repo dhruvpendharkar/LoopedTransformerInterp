@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Multi-GPU experiments on latent refinement in Inkling 2 Mini"
 requires-python = ">=3.11"
 dependencies = [
-  "torch>=2.6", "accelerate>=1.0", "safetensors", "sentencepiece", "protobuf",
+  "torch>=2.6", "accelerate>=1.0", "safetensors", "sentencepiece", "protobuf", "einops>=0.8",
   "PyYAML>=6", "numpy>=1.26", "scipy>=1.12", "matplotlib>=3.8",
   "transformers @ git+https://github.com/huggingface/transformers.git@518453161921c2e908a64913949dbaaafba64e3e",
 ]
