@@ -125,8 +125,8 @@ The full approximately 20 GB checkpoints, dequantized weight loading, CUDA/BF16 
 ## Upstream references
 
 - [Transformers Inkling PR #51050](https://github.com/huggingface/transformers/pull/51050)
-- [Pinned model implementation](https://github.com/huggingface/transformers/blob/518453161921c2e908a64913949dbaaafba64e3e/src/transformers/models/inkling2_loop/modeling_inkling2_loop.py)
-- [Pinned checkpoint conversion mapping](https://github.com/huggingface/transformers/blob/518453161921c2e908a64913949dbaaafba64e3e/src/transformers/conversion_mapping.py)
+- [Pinned 5.24.0 model implementation](https://github.com/huggingface/transformers/blob/v5.24.0/src/transformers/models/inkling2_loop/modeling_inkling2_loop.py)
+- [Pinned 5.24.0 checkpoint conversion mapping](https://github.com/huggingface/transformers/blob/v5.24.0/src/transformers/conversion_mapping.py)
 - [Varloop checkpoint](https://huggingface.co/thinkingmachines/TML-d24-varloop-research)
 - [Flagship checkpoint](https://huggingface.co/thinkingmachines/Inkling-2-Mini)
 

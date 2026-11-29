@@ -24,6 +24,24 @@ class Encoded:
     rendered: str
 
 
+def validate_loading_info(info):
+    """Reject incomplete or failed checkpoint conversion before any experiment."""
+    problems = {
+        name: info.get(name)
+        for name in ("missing_keys", "mismatched_keys", "error_msgs", "conversion_errors")
+        if info.get(name)
+    }
+    if problems:
+        raise RuntimeError(f"Checkpoint loading failed integrity checks: {problems}")
+    return {
+        "missing_keys": [],
+        "mismatched_keys": [],
+        "error_msgs": [],
+        "conversion_errors": {},
+        "unexpected_keys": sorted(info.get("unexpected_keys", [])),
+    }
+
+
 class ModelWrapper:
     """BF16, no-cache eager inference with a strict hook contract.
 
@@ -74,6 +92,7 @@ class ModelWrapper:
             attn_implementation="eager",
             experts_implementation=settings.get("experts_implementation", "eager"),
             use_kernels=settings.get("use_kernels", False),
+            output_loading_info=True,
             max_memory={
                 i: f"{settings['max_memory_gib']}GiB" for i in range(torch.cuda.device_count())
             },
@@ -95,7 +114,10 @@ class ModelWrapper:
         # These experiments are text-only; loading an image processor would add
         # an unnecessary torchvision dependency. The tokenizer has the same template.
         tokenizer = AutoTokenizer.from_pretrained(settings["id"], revision=settings["revision"])
-        model = Inkling2LoopForConditionalGeneration.from_pretrained(settings["id"], **kwargs)
+        model, loading_info = Inkling2LoopForConditionalGeneration.from_pretrained(
+            settings["id"], **kwargs
+        )
+        loading_summary = validate_loading_info(loading_info)
         mapping = getattr(model, "hf_device_map", {})
         if any(str(v) in {"cpu", "disk"} for v in mapping.values()):
             raise RuntimeError(
@@ -129,6 +151,7 @@ class ModelWrapper:
             "attention_implementation": wrapper.config._attn_implementation,
             "experts_implementation": wrapper.config._experts_implementation,
             "hub_kernels_enabled": bool(model.use_kernels),
+            "checkpoint_loading": loading_summary,
             "packages": {
                 name: importlib.metadata.version(name) for name in ("accelerate", "safetensors")
             },
