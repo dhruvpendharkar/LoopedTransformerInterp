@@ -6,6 +6,8 @@ model:
   max_tokens: 2048
   device: cuda
   dequantize: true
+  use_kernels: false  # Keep reference module forwards; no Hub kernel replacements.
+  experts_implementation: eager  # Pin reference MoE; HF otherwise defaults to grouped_mm.
   assistant_prefill: auto  # Append the assistant text header if the template omits it.
   require_single_token: true
   answer_prefix: ""  # Literal continuation before answers; included in tokenization checks.

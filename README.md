@@ -15,7 +15,7 @@ python -m pip install -e '.[data,dev]'
 python -m pytest -q
 ```
 
-Transformers is pinned to commit `518453161921c2e908a64913949dbaaafba64e3e`, which includes `inkling2_loop` and the checkpoint's NVFP4/MXFP8-to-floating-point conversion. The loader requests BF16 and preserves the architecture's designated FP32 modules. It rejects bitsandbytes and alternate quantization overrides, checks expert weights are floating point, and fails if automatic placement spills to CPU/disk.
+Transformers is pinned to commit `518453161921c2e908a64913949dbaaafba64e3e`, which includes `inkling2_loop` and the checkpoint's NVFP4/MXFP8-to-floating-point conversion. The loader requests BF16, preserves the architecture's designated FP32 modules, and explicitly selects reference attention and MoE experts with Hub kernel replacements disabled. It rejects bitsandbytes and alternate quantization overrides, checks expert weights are floating point, and fails if automatic placement spills to CPU/disk.
 
 Edit `configs/eval_tasks.yaml` for your memory budget and maximum prompt length. Pin `model.revision` to a Hugging Face commit before a production run. A resolved model commit and package versions are saved with every worker's outputs.
 

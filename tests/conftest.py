@@ -38,6 +38,7 @@ def wrapper():
         loop_gate_rank=4,
         eos_token_id=0,
     )
+    config._experts_implementation = "eager"
     model = Inkling2LoopForCausalLM(config)
     # HF initializes message/depth queries and final gate projections at zero.
     # Nonzero gates and queries make identity/ablation assertions consequential.

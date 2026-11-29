@@ -72,6 +72,8 @@ class ModelWrapper:
             dtype=torch.bfloat16,
             device_map="auto",
             attn_implementation="eager",
+            experts_implementation=settings.get("experts_implementation", "eager"),
+            use_kernels=settings.get("use_kernels", False),
             max_memory={
                 i: f"{settings['max_memory_gib']}GiB" for i in range(torch.cuda.device_count())
             },
@@ -124,6 +126,9 @@ class ModelWrapper:
             "device_map": {k: str(v) for k, v in mapping.items()},
             "precision": "BF16 with model-designated FP32 modules",
             "cache": False,
+            "attention_implementation": wrapper.config._attn_implementation,
+            "experts_implementation": wrapper.config._experts_implementation,
+            "hub_kernels_enabled": bool(model.use_kernels),
             "packages": {
                 name: importlib.metadata.version(name) for name in ("accelerate", "safetensors")
             },

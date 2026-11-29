@@ -62,6 +62,8 @@ Hugging Face marks block boundaries at the **first** layer of the next block. Ca
 
 Visit indices are zero based. For T=3, the default visits are 5, 11, 17, 23, 29, 35, 41, and 47. Visits 17/29/41 are ends of core Passes 1/2/3; visit 47 is the completed native Coda state. Coda-internal visits other than the final state are rejected rather than accidentally replaying the Coda twice.
 
+The default loader explicitly uses `attn_implementation="eager"`, `experts_implementation="eager"`, and `use_kernels=False`. Disabling Hub kernels alone does not select the reference MoE implementation: the pinned Transformers version otherwise defaults to `grouped_mm`. Backend choices are saved in worker provenance. Reference short convolutions still run through PyTorch CUDA operators; they are not forced onto CPU.
+
 Every forward uses `use_cache=False`. No per-pass KV state is reused between prompts, pass sweeps, or interventions. `positions: final` edits only the final prompt token. `positions: all` edits all prompt positions and allows earlier-token effects to propagate naturally through that pass's attention and messages. Full-position pair patches require equal sequence lengths; token IDs are saved for reviewing their semantic alignment.
 
 Native Coda parity is tested at pass boundaries, where a native shortened run is well defined. Prelude/mid-pass readouts are exploratory bypass probes and have no equivalent native full-pass checkpoint output. Their representational distribution can differ from normal Coda inputs.
