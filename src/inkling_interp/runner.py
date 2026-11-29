@@ -235,6 +235,9 @@ def execute(args, config):
         # cohorts require semantically verifiable answers.
         raise ValueError("Mechanistic cohorts must use single-token targets; use MC formatting")
     wrapper = ModelWrapper.load(config["model"])
+    cuda_devices = sorted(
+        {parameter.device.index for parameter in wrapper.model.parameters() if parameter.is_cuda}
+    )
     provenance = wrapper.provenance
     root = Path(args.output)
     code_hash = digest({p.name: file_digest(p) for p in sorted(Path(__file__).parent.glob("*.py"))})
@@ -327,12 +330,12 @@ def execute(args, config):
             except InvalidExample as exc:
                 result.update(status="excluded", reason=str(exc))
             result["seconds"] = time.monotonic() - start
-            if torch.cuda.is_available():
+            if cuda_devices:
+                result["profiled_cuda_devices"] = cuda_devices
                 result["peak_allocated_gib"] = [
-                    torch.cuda.max_memory_allocated(i) / 2**30
-                    for i in range(torch.cuda.device_count())
+                    torch.cuda.max_memory_allocated(i) / 2**30 for i in cuda_devices
                 ]
-                for i in range(torch.cuda.device_count()):
+                for i in cuda_devices:
                     torch.cuda.reset_peak_memory_stats(i)
             journal.append(result)
             print(

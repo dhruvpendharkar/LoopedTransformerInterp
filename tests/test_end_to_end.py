@@ -2,6 +2,7 @@ import argparse
 from copy import deepcopy
 from pathlib import Path
 
+import pytest
 import torch
 import yaml
 
@@ -12,9 +13,18 @@ from inkling_interp.io import read_jsonl, write_jsonl
 from inkling_interp.runner import execute
 
 
+@pytest.mark.parametrize("cuda_available", [False, True])
 def test_all_stages_journals_calibration_analysis_and_resume(
-    tmp_path, monkeypatch, wrapper, encoded
+    tmp_path, monkeypatch, wrapper, encoded, cuda_available
 ):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda_available)
+    monkeypatch.setattr(torch.cuda, "manual_seed_all", lambda seed: None)
+
+    def unused_device(*args, **kwargs):
+        raise AssertionError("CPU-model runs must not profile unused CUDA devices")
+
+    monkeypatch.setattr(torch.cuda, "max_memory_allocated", unused_device)
+    monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", unused_device)
     config = yaml.safe_load(Path("configs/eval_tasks.yaml").read_text())
     config_path = tmp_path / "config.yaml"
     config_path.write_text(yaml.safe_dump(config))
