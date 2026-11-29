@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Experiment inputs, checkpoints, and generated outputs
+data/raw/
+data/cohorts/
+results/
+*.pt
+*.safetensors
+inkling-*.log
