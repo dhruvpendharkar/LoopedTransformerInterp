@@ -67,6 +67,31 @@ Preview the d6 commands without starting a model or downloading files:
 DRY_RUN=1 bash scripts/launch_d6.sh
 ```
 
+### If a worker exits with status -15
+
+Python's subprocess return code `-15` means the worker was terminated by
+`SIGTERM`. It does not identify the sender or establish why the signal was sent.
+The launcher stops the remaining workers after a failure, so subsequent worker
+terminations can be cleanup rather than separate incidents. If the launcher
+itself receives SIGTERM/SIGINT, it cleans up and exits with status 143/130.
+The shell pipeline now records those signal exits explicitly; an earlier
+EXIT-only trap could misleadingly log `status=0` on termination.
+
+The manually launched d6 run on December 2 started smoke at **22:40:35 UTC** and
+stopped at **22:41:15 UTC** (2:41:15 p.m. PST), during approximately 39% weight
+loading. The existing tmux shell survived, no experiment workers remained on
+inspection, and no result records were produced. Evidence is in
+`logs/run-20261202T224035Z-3362815.log`. No Python/CUDA failure preceded the signal
+in that log. The sender was not captured for this run; previous root-sender
+records from other runs do not establish the sender here.
+
+For host-side diagnosis, provide an administrator the node **d6**, this timestamp
+and log, your UID **1000819**, and the observation that the manually started
+job received SIGTERM. Ask whether a cleanup/resource process or an operator
+terminated the job and why. The application cannot recover the sender from a
+subprocess exit code after the worker is gone. Host memory observed after the
+failure is not a measurement of peak usage or proof about resource policies.
+
 ## Previous d4 profile and installation
 
 The December 2 terminal snapshot showed **d4**, with GPUs **0,1,2,3** at 0%

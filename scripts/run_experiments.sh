@@ -33,6 +33,10 @@ if [[ "$DRY_RUN" != 1 ]]; then
   exec > >(tee -a "$log") 2>&1
   echo "Log: $REPO_ROOT/$log"
   trap 'status=$?; printf "Run exited: status=%s at %s\n" "$status" "$(date -u +%FT%TZ)"' EXIT
+  # Without explicit signal exits, Bash can report the last successful command's
+  # status (zero) in EXIT even though the pipeline was terminated.
+  trap 'echo "Run received SIGTERM" >&2; exit 143' TERM
+  trap 'echo "Run received SIGINT" >&2; exit 130' INT
 fi
 echo "Repository: $REPO_ROOT | GPUs: $GPU_IDS | GPUs per worker: $GPUS_PER_WORKER"
 

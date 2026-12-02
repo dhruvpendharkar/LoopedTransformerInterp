@@ -225,3 +225,35 @@ def test_tmux_helper_uses_manual_server_without_changing_environment(tmp_path, e
     assert all(not {"-S", "-L", "-f"}.intersection(call["argv"]) for call in calls)
     assert all(call["tmpdir"] == "/existing/tmp" for call in calls)
     assert all(call["hf_home"] == "/existing/hf" for call in calls)
+
+
+def test_pipeline_sigterm_is_not_logged_as_success(tmp_path):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for name in ("run_experiments.sh", "runtime_env.sh"):
+        shutil.copy(SCRIPT.parent / name, scripts / name)
+    data = tmp_path / "data/raw"
+    data.mkdir(parents=True)
+    for name in ("candidates.jsonl", "smoke.jsonl"):
+        (data / name).write_text("{}\n")
+    python = tmp_path / "fake-python"
+    # Emulate a termination request while the shell waits for a successful child.
+    # The previous EXIT-only trap misleadingly printed status=0 in this case.
+    python.write_text(
+        f"#!{sys.executable}\n"
+        "import os, signal\nos.kill(os.getppid(), signal.SIGTERM)\n"
+    )
+    python.chmod(0o755)
+    env = dict(os.environ)
+    for key in ("DRY_RUN", "CANDIDATES", "SMOKE_INPUT"):
+        env.pop(key, None)
+    result = subprocess.run(
+        ["bash", str(scripts / "run_experiments.sh")], cwd=tmp_path,
+        env=env | {"PYTHON": str(python)}, text=True, capture_output=True, timeout=15,
+    )
+    assert result.returncode == 143
+    assert "Run received SIGTERM" in result.stdout + result.stderr
+    log = next((tmp_path / "logs").glob("run-*.log")).read_text()
+    assert "Run exited: status=143" in log
+    assert "Run exited: status=0" not in log
+    assert "Stage: smoke" not in log

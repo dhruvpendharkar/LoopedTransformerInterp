@@ -44,8 +44,28 @@ def launch(args):
             if child.poll() is None:
                 child.terminate()
 
-    old_term = signal.signal(signal.SIGTERM, stop_children)
-    old_int = signal.signal(signal.SIGINT, stop_children)
+    def interrupted(signum, unused_frame):
+        print(f"Launcher PID {os.getpid()} received {signal.Signals(signum).name}; "
+              "stopping workers", flush=True)
+        # Enter the finally block immediately, including when stopped during the
+        # startup loop. Never launch another worker after a stop request.
+        raise SystemExit(128 + signum)
+
+    def worker_error(local_rank, child):
+        rank = args.node_rank * len(groups) + local_rank
+        prefix = f"Worker rank {rank} (PID {getattr(child, 'pid', 'unknown')})"
+        code = child.returncode
+        if code < 0:
+            name = signal.Signals(-code).name
+            return RuntimeError(
+                f"{prefix} terminated by {name} (signal {-code}, return code {code}). "
+                "Signal termination may produce no Python traceback. "
+                "This exit code does not identify the sender; inspect host logs."
+            )
+        return RuntimeError(f"{prefix} exited with status {code}; see its traceback")
+
+    old_term = signal.signal(signal.SIGTERM, interrupted)
+    old_int = signal.signal(signal.SIGINT, interrupted)
     try:
         for local_rank, group in enumerate(groups):
             rank = args.node_rank * len(groups) + local_rank
@@ -82,15 +102,14 @@ def launch(args):
                 command += ["--resume"]
             print(f"Starting rank {rank}/{world_size} on visible GPU(s) {group}", flush=True)
             children.append(subprocess.Popen(command, env=env))
-        while any(p.poll() is None for p in children):
-            failed = [p for p in children if p.poll() not in (None, 0)]
-            if failed:
-                raise RuntimeError(
-                    f"Worker exited with status {failed[0].returncode}; see its traceback"
-                )
+        while True:
+            statuses = [p.poll() for p in children]
+            for local_rank, code in enumerate(statuses):
+                if code not in (None, 0):
+                    raise worker_error(local_rank, children[local_rank])
+            if all(code is not None for code in statuses):
+                break
             time.sleep(0.25)
-        if any(p.returncode != 0 for p in children):
-            raise RuntimeError("A worker failed")
     finally:
         stop_children()
         for child in children:
