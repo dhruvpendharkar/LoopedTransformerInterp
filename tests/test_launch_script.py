@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -20,7 +21,9 @@ def shell_job(tmp_path):
         "import json, os, sys\n"
         "with open(os.environ['INKLING_TEST_CALLS'], 'a') as handle:\n"
         "    handle.write(json.dumps({'argv': sys.argv[1:], "
-        "'gpus': os.environ['CUDA_VISIBLE_DEVICES']}) + '\\n')\n"
+        "'gpus': os.environ['CUDA_VISIBLE_DEVICES'], "
+        "'hf_home': os.environ['HF_HOME'], 'tmpdir': os.environ['TMPDIR'], "
+        "'hub_kernels': os.environ['USE_HUB_KERNELS']}) + '\\n')\n"
         "if os.environ.get('INKLING_TEST_FAIL') in sys.argv[1:]:\n"
         "    sys.exit(7)\n"
     )
@@ -127,3 +130,44 @@ def test_script_rejects_empty_gpu_selection(shell_job):
     assert result.returncode != 0
     assert "GPU_IDS is empty" in result.stderr
     assert not calls
+
+
+def test_script_replaces_inherited_external_cache_locations(shell_job):
+    result, calls = shell_job({"HF_HOME": "/outside/hf", "TMPDIR": "/outside/tmp"})
+    assert result.returncode == 0, result.stderr
+    for call in calls:
+        assert Path(call["hf_home"]) == SCRIPT.parents[1] / ".cache/huggingface"
+        assert Path(call["tmpdir"]) == SCRIPT.parents[1] / ".tmp"
+        assert call["hub_kernels"] == "0"
+
+
+def test_script_rejects_external_venv_symlink(tmp_path):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for name in ("launch_node.sh", "runtime_env.sh"):
+        shutil.copy(SCRIPT.parent / name, scripts / name)
+    (tmp_path / ".venv").symlink_to(SCRIPT.parents[1] / ".venv", target_is_directory=True)
+    result = subprocess.run(
+        ["bash", str(scripts / "launch_node.sh")],
+        env=os.environ | {"DRY_RUN": "1"}, text=True, capture_output=True,
+    )
+    assert result.returncode != 0
+    assert "is a symlink" in result.stderr
+    assert "Running:" not in result.stdout
+
+
+def test_full_pipeline_dry_run_previews_stages_without_running_python(tmp_path):
+    result = subprocess.run(
+        ["bash", str(SCRIPT.parent / "run_experiments.sh")],
+        cwd=tmp_path,
+        env=os.environ | {"DRY_RUN": "1", "PYTHON": "/missing/python", "GPU_IDS": "0,1,2,3"},
+        text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    stages = [line.split(" | ")[0] for line in result.stdout.splitlines()
+              if line.startswith("Stage: ")]
+    assert stages == [f"Stage: {s}" for s in
+                      ("smoke", "screen", "coda", "gates", "means", "interventions", "patches")]
+    assert "--means results/varloop/means/control_means.pt" in result.stdout
+    assert "--pairs data/raw/candidates.jsonl" in result.stdout
+    assert "inkling_interp.cli analyze" in result.stdout

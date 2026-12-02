@@ -1,0 +1,102 @@
+# User-launched, repository-contained cluster run
+
+The December 2 terminal snapshot showed **d4**, with GPUs **0,1,2,3** at 0%
+utilization and approximately 47–48 MiB used each. GPUs 4–7 were occupied.
+The scripts therefore select two replicas: worker 0 uses GPU 0/1 and worker 1
+uses GPU 2/3. These observations are not a reservation; recheck before running.
+
+No agent launches the GPU job. Run these commands yourself. From your laptop:
+
+```bash
+ssh -i ~/dhruv_darrell_group dhruvpendharkar@d4.ist.berkeley.edu
+```
+
+On d4, reuse the actual repository directory, or clone it if absent:
+
+```bash
+cd ~
+if [ ! -d LoopedTransformerInterp/.git ]; then
+  git clone https://github.com/dhruvpendharkar/LoopedTransformerInterp.git
+fi
+cd ~/LoopedTransformerInterp
+git pull --ff-only
+# Remove only the old symlink, if present; leave its target environment intact.
+if [ -L .venv ]; then unlink .venv; fi
+tmux new-session -s inkling-d4
+```
+
+Inside that tmux session:
+
+```bash
+cd ~/LoopedTransformerInterp
+bash scripts/setup_node.sh
+nvidia-smi
+# Confirm GPUs 0–3 are still free, then launch:
+GPU_IDS=0,1,2,3 bash scripts/run_experiments.sh
+```
+
+Setup needs Python 3.11+, pip (or an installed uv), network access, and disk space
+for the environment and checkpoint. It installs PyTorch 2.14.1 with CUDA 12.6
+wheels and the project's pinned Transformers 5.24.0. It runs CPU tests with no
+visible GPUs. It uses uv to support cluster Python builds without `ensurepip`.
+An existing uv executable can be used; otherwise its bootstrap files go in
+`.tools/`. The environment is a real `.venv/` directory inside this checkout.
+
+Detach with **Ctrl-b**, then **d**. Reattach with:
+
+```bash
+tmux attach -t inkling-d4
+```
+
+The run performs these steps, stopping immediately on failure:
+
+1. Generate 2,000 choice and 2,000 direct-answer candidates if the combined
+   candidate file is absent; create a two-prompt smoke sample if absent.
+2. Download the pinned checkpoint once into the repository cache.
+3. Run and finalize smoke, then screen, on the same two GPU groups.
+4. Check that screening found Loop-Required targets and matched Loop-Invariant
+   controls. If not, stop and inspect `results/varloop/cohort_report.json`; the
+   launcher does not relax cohort definitions to force the experiments to run.
+5. Run and finalize coda, gates, means, interventions, and patches. Control means
+   feed the mean-message intervention; the candidate pool supplies patch donors.
+6. Write the analysis tables and figures.
+
+The launcher defaults to `RESUME=1`. Resume with the same command and unchanged
+inputs/config/GPU grouping. The runner checks matching manifests. To start a
+separate experiment, choose a fresh output directory; when changing a cohort's
+upstream data, start a fresh run rather than mixing artifacts.
+
+```bash
+GPU_IDS=0,1,2,3 OUTPUT=results/varloop-new bash scripts/run_experiments.sh
+# Preview every stage without model loading or downloads:
+DRY_RUN=1 bash scripts/run_experiments.sh
+# Or run only smoke, using the prepared smoke prompts:
+STAGE=smoke OUTPUT=results/smoke bash scripts/launch_node.sh
+```
+
+Edit `GPU_IDS`, `GPUS_PER_WORKER`, `OUTPUT`, and other settings at the top of
+`scripts/run_experiments.sh`; environment overrides work too. `COUNT` controls
+generation only when the candidate file is absent. The full pipeline is a
+single-node workflow; `launch_node.sh` retains its explicit multi-node options.
+Flagship transfer, external benchmark imports, and T4/T5 exploration remain
+separate commands in the README.
+
+## Storage layout
+
+| Repository path | Contents |
+| --- | --- |
+| `.venv/` | Installed Python environment |
+| `.tools/` | uv bootstrap, when needed |
+| `.cache/` | Checkpoint, datasets, framework, compiler, and installer caches |
+| `.tmp/` | Temporary downloads, installation files, and CPU-test scratch space |
+| `configs/rtx6000.yaml` | Research revision `91a57fe2b779bbd12c0f74d1f518cbd5b84e8d0d`, 36 GiB/GPU budget |
+| `data/raw/` | Generated/imported prompts and smoke sample |
+| `results/varloop/` | Smoke records, stage shards, manifests, cohorts, calibration, analysis |
+| `logs/run-*.log` | Timestamped combined stdout/stderr |
+
+Runtime outputs are ignored by Git. The scripts override inherited cache/temp
+environment variables and reject symlinked top-level runtime directories.
+They do not depend on `/data/local/dhruvpendharkar/inkling-interp`, copy its old
+results, or delete its contents. A new repository cache downloads the checkpoint
+again. All project-managed runtime files live in this checkout by default;
+the system Python, GPU driver, and system executables remain system installations.

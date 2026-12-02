@@ -6,6 +6,13 @@ The implementation uses native PyTorch hooks on the Transformers modules listed 
 
 ## Install on the cluster
 
+For a single-node run with everything stored inside the checkout, see
+[the d4 launch instructions](docs/cluster_launch.md). `scripts/setup_node.sh`
+installs the environment and runs CPU tests; `scripts/run_experiments.sh` runs
+smoke, screening, and the mechanistic stages in order when you launch it yourself.
+The defaults select GPUs **0,1,2,3**, which appeared idle on d4 in the December 2
+terminal snapshot. Recheck availability immediately before launching.
+
 Use Python 3.11+ and install the PyTorch CUDA wheel appropriate to your cluster's GPU generation and driver. Then:
 
 ```bash
@@ -59,7 +66,7 @@ Adapters are provided for GPQA, MMLU-Pro, BBH, and MuSiQue. Dataset access, lice
 Open `scripts/launch_node.sh` and edit the settings at the top. For example:
 
 ```bash
-GPU_IDS="2,3,6,7"
+GPU_IDS="0,1,2,3"
 GPUS_PER_WORKER=2
 STAGE="screen"
 OUTPUT="results/varloop"
@@ -72,7 +79,13 @@ From the repository root, run:
 bash scripts/launch_node.sh
 ```
 
-This selects GPUs 2, 3, 6, and 7 and starts two workers, each sharing two GPUs. It waits for both workers and finalizes the stage after they succeed. GPU visibility is set before torch is imported. You can preview the commands with `DRY_RUN=1 bash scripts/launch_node.sh`.
+This selects GPUs 0, 1, 2, and 3 and starts two workers, each sharing two GPUs. It waits for both workers and finalizes the stage after they succeed. GPU visibility is set before torch is imported. You can preview the commands with `DRY_RUN=1 bash scripts/launch_node.sh`.
+
+The script defaults to `configs/rtx6000.yaml`: the pinned research checkpoint and
+a 36 GiB budget per GPU. The shared `scripts/runtime_env.sh` puts Hugging Face,
+PyTorch, Triton, pip/uv, CUDA, and Matplotlib caches and temporary files inside
+the repository, overriding inherited cache locations. Runtime directories must
+be real directories, so the old `.venv` symlink to external storage is rejected.
 
 After screening, change `STAGE` to `coda`, `gates`, `means`, `interventions`, or `patches` and rerun. `INPUT` defaults to the candidate file for screening, `data/raw/smoke.jsonl` for smoke tests, and `OUTPUT/cohorts.jsonl` for later stages. Interventions automatically use `OUTPUT/means/control_means.pt`, so run `means` first; patches use the candidate file for donors. Override `INPUT`, `MEANS`, or `PAIRS` in the script if needed.
 

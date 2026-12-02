@@ -1,0 +1,32 @@
+seed: 42
+model:
+  id: thinkingmachines/TML-d24-varloop-research
+  revision: 91a57fe2b779bbd12c0f74d1f518cbd5b84e8d0d  # Pinned research checkpoint.
+  max_memory_gib: 36  # Per 48 GB GPU, leaving headroom for eager attention/loading.
+  max_tokens: 2048
+  device: cuda
+  dequantize: true
+  use_kernels: false  # Keep reference module forwards; no Hub kernel replacements.
+  experts_implementation: eager  # Pin reference MoE; HF otherwise defaults to grouped_mm.
+  assistant_prefill: auto  # Append the assistant text header if the template omits it.
+  require_single_token: true
+  answer_prefix: ""  # Literal continuation before answers; included in tokenization checks.
+screen:
+  passes: [1, 2, 3]
+  wrong_margin: -0.5
+  correct_margin: 0.5
+  easy_margin: 1.0
+  confident_probability: 0.5
+  uncertain_entropy: 3.0  # Nats; report as a configurable annotation, not an H3 conclusion.
+  cohort_limit: 300
+  length_tolerance: 64
+coda:
+  passes: 3
+  visits: [5, 11, 17, 23, 29, 35, 41, 47]  # Zero based, for the 24-layer checkpoint.
+  parity_tolerance: 0.02
+interventions:
+  passes: 3
+  target_passes: [2, 3]
+  channels: [q, k, v, mlp]
+  positions: final  # final or all; earlier-token effects require all.
+  message_scales: [0.0, 0.25, 0.5, 0.75, 1.0]

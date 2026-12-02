@@ -4,10 +4,10 @@
 set -euo pipefail
 
 # ---- Settings to edit --------------------------------------------------------
-GPU_IDS="${GPU_IDS-${CUDA_VISIBLE_DEVICES-0,1,2,3}}"  # e.g. 2,3,6,7
+GPU_IDS="${GPU_IDS-0,1,2,3}"  # d4: idle in the Dec 2 terminal snapshot; recheck before use.
 GPUS_PER_WORKER="${GPUS_PER_WORKER:-2}"  # 2 for 48 GB cards; 1 for 96 GB cards
 STAGE="${STAGE:-screen}"  # smoke, screen, coda, gates, means, interventions, patches
-CONFIG="${CONFIG:-configs/eval_tasks.yaml}"
+CONFIG="${CONFIG:-configs/rtx6000.yaml}"
 OUTPUT="${OUTPUT:-results/varloop}"
 CANDIDATES="${CANDIDATES:-data/raw/candidates.jsonl}"
 INPUT="${INPUT:-}"  # Empty selects candidates, smoke prompts, or cohorts by stage.
@@ -26,7 +26,7 @@ FINALIZE="${FINALIZE:-auto}"  # auto: merge on one node; 0: skip; 1: attempt mer
 DRY_RUN="${DRY_RUN:-0}"  # 1 prints commands without loading a model.
 # ----------------------------------------------------------------------------
 
-cd "$(dirname "$0")/.."
+source "$(dirname "${BASH_SOURCE[0]}")/runtime_env.sh"
 
 if [[ -z "${GPU_IDS//[[:space:]]/}" ]]; then
   echo "GPU_IDS is empty. Set the GPU IDs at the top of this script." >&2
