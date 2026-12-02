@@ -14,6 +14,8 @@ export CPU_THREADS="${CPU_THREADS:-4}"
 export DRY_RUN="${DRY_RUN:-0}"
 export NODES=1 NODE_RANK=0 FINALIZE=1
 COUNT="${COUNT:-2000}"  # Each answer format: 4000 total prompts by default.
+SMOKE_INPUT="${SMOKE_INPUT:-data/raw/smoke.jsonl}"
+SMOKE_COUNT="${SMOKE_COUNT:-2}"
 
 source "$(dirname "${BASH_SOURCE[0]}")/runtime_env.sh"
 run() {
@@ -30,6 +32,7 @@ if [[ "$DRY_RUN" != 1 ]]; then
   log="logs/run-$(date -u +%Y%m%dT%H%M%SZ)-$$.log"
   exec > >(tee -a "$log") 2>&1
   echo "Log: $REPO_ROOT/$log"
+  trap 'status=$?; printf "Run exited: status=%s at %s\n" "$status" "$(date -u +%FT%TZ)"' EXIT
 fi
 echo "Repository: $REPO_ROOT | GPUs: $GPU_IDS | GPUs per worker: $GPUS_PER_WORKER"
 
@@ -43,9 +46,9 @@ if [[ ! -f "$CANDIDATES" ]]; then
   run "$PYTHON" -m inkling_interp.cli combine data/raw/choice.jsonl data/raw/direct.jsonl \
     --output "$CANDIDATES"
 fi
-if [[ ! -f data/raw/smoke.jsonl ]]; then
-  run "$PYTHON" -m inkling_interp.cli sample --input "$CANDIDATES" --count 2 \
-    --output data/raw/smoke.jsonl
+if [[ ! -f "$SMOKE_INPUT" ]]; then
+  run "$PYTHON" -m inkling_interp.cli sample --input "$CANDIDATES" --count "$SMOKE_COUNT" \
+    --output "$SMOKE_INPUT"
 fi
 
 # Download once before the replicas start. No weights are loaded into CUDA here.
@@ -71,7 +74,11 @@ if not counts["Loop-Required"] or not counts["Loop-Invariant"]:
 ' "$OUTPUT/cohorts.jsonl"
   fi
   echo "Stage: $stage | $(date -u +%FT%TZ)"
-  STAGE="$stage" bash scripts/launch_node.sh
+  if [[ "$stage" == smoke ]]; then
+    STAGE="$stage" INPUT="$SMOKE_INPUT" bash scripts/launch_node.sh
+  else
+    STAGE="$stage" bash scripts/launch_node.sh
+  fi
 done
 run "$PYTHON" -m inkling_interp.cli analyze --run "$OUTPUT" --output "$OUTPUT/analysis"
 echo "Finished. Results: $REPO_ROOT/$OUTPUT"

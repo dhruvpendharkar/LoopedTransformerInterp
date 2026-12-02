@@ -171,3 +171,20 @@ def test_full_pipeline_dry_run_previews_stages_without_running_python(tmp_path):
     assert "--means results/varloop/means/control_means.pt" in result.stdout
     assert "--pairs data/raw/candidates.jsonl" in result.stdout
     assert "inkling_interp.cli analyze" in result.stdout
+
+
+def test_d6_profile_uses_six_gpus_and_separate_three_worker_outputs(tmp_path):
+    env = dict(os.environ)
+    for name in ("GPU_IDS", "GPUS_PER_WORKER", "OUTPUT", "SMOKE_INPUT", "SMOKE_COUNT"):
+        env.pop(name, None)
+    result = subprocess.run(
+        ["bash", str(SCRIPT.parent / "launch_d6.sh")], cwd=tmp_path,
+        env=env | {"DRY_RUN": "1", "PYTHON": "/missing/python"},
+        text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "GPUs: 0,1,2,3,4,5 | GPUs per worker: 2" in result.stdout
+    assert "--count 3 --output data/raw/smoke-d6.jsonl" in result.stdout
+    assert "--input data/raw/smoke-d6.jsonl --output results/varloop-d6" in result.stdout
+    assert "--means results/varloop-d6/means/control_means.pt" in result.stdout
+    assert "--run results/varloop-d6 --output results/varloop-d6/analysis" in result.stdout

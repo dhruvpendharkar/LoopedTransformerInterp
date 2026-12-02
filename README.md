@@ -7,11 +7,16 @@ The implementation uses native PyTorch hooks on the Transformers modules listed 
 ## Install on the cluster
 
 For a single-node run with everything stored inside the checkout, see
-[the d4 launch instructions](docs/cluster_launch.md). `scripts/setup_node.sh`
+[the node launch instructions](docs/cluster_launch.md). `scripts/setup_node.sh`
 installs the environment and runs CPU tests; `scripts/run_experiments.sh` runs
 smoke, screening, and the mechanistic stages in order when you launch it yourself.
 The defaults select GPUs **0,1,2,3**, which appeared idle on d4 in the December 2
 terminal snapshot. Recheck availability immediately before launching.
+
+For d6, use `scripts/launch_d6.sh`: GPUs **0–5**, three two-GPU workers, and a
+fresh `results/varloop-d6/` directory. `scripts/tmux_session.sh` creates or
+reattaches a session on a repository-local, per-node socket and preserves dead
+panes. It creates an interactive shell; launch the GPU script yourself inside it.
 
 Use Python 3.11+ and install the PyTorch CUDA wheel appropriate to your cluster's GPU generation and driver. Then:
 
