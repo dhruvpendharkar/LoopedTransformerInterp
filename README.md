@@ -15,8 +15,9 @@ terminal snapshot. Recheck availability immediately before launching.
 
 For d6, use `scripts/launch_d6.sh`: GPUs **0–5**, three two-GPU workers, and a
 fresh `results/varloop-d6/` directory. `scripts/tmux_session.sh` creates or
-reattaches a session on a repository-local, per-node socket and preserves dead
-panes. It creates an interactive shell; launch the GPU script yourself inside it.
+reattaches a session on your normal tmux server and preserves dead panes.
+Manual `tmux new -s inkling-d6` / `tmux attach -t inkling-d6` work too.
+Launch the GPU script yourself inside the session.
 
 Use Python 3.11+ and install the PyTorch CUDA wheel appropriate to your cluster's GPU generation and driver. Then:
 

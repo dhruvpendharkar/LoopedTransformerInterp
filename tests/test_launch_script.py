@@ -188,3 +188,40 @@ def test_d6_profile_uses_six_gpus_and_separate_three_worker_outputs(tmp_path):
     assert "--input data/raw/smoke-d6.jsonl --output results/varloop-d6" in result.stdout
     assert "--means results/varloop-d6/means/control_means.pt" in result.stdout
     assert "--run results/varloop-d6 --output results/varloop-d6/analysis" in result.stdout
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_tmux_helper_uses_manual_server_without_changing_environment(tmp_path, existing):
+    log = tmp_path / "tmux-calls.jsonl"
+    tmux = tmp_path / "tmux"
+    tmux.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "with open(os.environ['INKLING_TEST_CALLS'], 'a') as f:\n"
+        "    f.write(json.dumps({'argv': sys.argv[1:], 'tmpdir': os.environ['TMPDIR'], "
+        "'hf_home': os.environ['HF_HOME']}) + '\\n')\n"
+        "if sys.argv[1] == 'has-session':\n"
+        "    sys.exit(0 if os.environ['TEST_SESSION_EXISTS'] == '1' else 1)\n"
+    )
+    tmux.chmod(0o755)
+    env = os.environ | {
+        "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+        "SESSION": "inkling-test", "TEST_SESSION_EXISTS": str(int(existing)),
+        "INKLING_TEST_CALLS": str(log), "TMPDIR": "/existing/tmp", "HF_HOME": "/existing/hf",
+    }
+    env.pop("TMUX", None)
+    result = subprocess.run(
+        ["bash", str(SCRIPT.parent / "tmux_session.sh")],
+        env=env, text=True, capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    commands = [call["argv"][0] for call in calls]
+    expected = ["has-session", "set-option", "set-window-option", "attach-session"]
+    if not existing:
+        expected.insert(1, "new-session")
+    assert commands == expected
+    assert calls[-1]["argv"] == ["attach-session", "-t", "inkling-test"]
+    assert all(not {"-S", "-L", "-f"}.intersection(call["argv"]) for call in calls)
+    assert all(call["tmpdir"] == "/existing/tmp" for call in calls)
+    assert all(call["hf_home"] == "/existing/hf" for call in calls)

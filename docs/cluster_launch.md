@@ -15,13 +15,14 @@ In your current d6 SSH shell:
 ```bash
 cd ~/LoopedTransformerInterp
 git pull --ff-only
-bash scripts/tmux_session.sh
+tmux new-session -s inkling-d6
 ```
 
 Inside the new tmux session, recheck GPU availability, then launch yourself:
 
 ```bash
 cd ~/LoopedTransformerInterp
+tmux set-window-option remain-on-exit on
 nvidia-smi
 bash scripts/launch_d6.sh
 ```
@@ -30,27 +31,35 @@ No setup reinstall is needed for the verified existing environment (Python
 3.12.3, PyTorch 2.14.1+cu126, Transformers 5.24.0). For a genuinely fresh clone,
 run `bash scripts/setup_node.sh` before launching.
 
-Detach using **Ctrl-b**, then **d**. To reattach, SSH to **d6**, change into this
-repository, and run `bash scripts/tmux_session.sh` again. The helper uses session
-`inkling-d6` on socket `.tmp/tmux-d6.sock`. Plain `tmux ls` uses a different
-socket and will not list this session. To inspect it explicitly:
+Detach using **Ctrl-b**, then **d**. To reattach, SSH to **d6** and run:
 
 ```bash
-tmux -S "$PWD/.tmp/tmux-d6.sock" ls
-tmux -S "$PWD/.tmp/tmux-d6.sock" list-panes -t inkling-d6 \
+tmux attach -t inkling-d6
+```
+
+To inspect it:
+
+```bash
+tmux ls
+tmux list-panes -t inkling-d6 \
   -F '#{pane_dead} #{pane_dead_status} #{pane_current_command}'
 ```
 
-The helper disables exit/destroy on detach and enables `remain-on-exit` before
-you launch. An ordinary script failure returns to the interactive shell; if the
-shell exits, its dead pane remains available. Existing unrelated tmux sessions
-are untouched. This does not prevent an external process from killing the tmux
-server or node/container. Logs remain in `logs/`, and the pipeline logs its exit
-status on ordinary exits. To replace an exited pane with a new shell:
+The optional `bash scripts/tmux_session.sh` helper creates or attaches the same
+default-server session and enables `remain-on-exit`. It respects your normal
+tmux configuration and shell and changes only the target session/window settings.
+An ordinary script failure returns to the interactive shell; if the shell exits,
+its dead pane remains available. This does not prevent an external process from
+killing the tmux server or node/container. Logs remain in `logs/`, and the
+pipeline logs its exit status on ordinary exits. To replace an exited pane:
 
 ```bash
-tmux -S "$PWD/.tmp/tmux-d6.sock" respawn-pane -t inkling-d6:0.0
+tmux respawn-pane -t inkling-d6:0.0
 ```
+
+Earlier helper versions used `.tmp/tmux-d6.sock`, a separate server invisible to
+plain `tmux ls` / `tmux attach`. If you need an old session, inspect it with
+`tmux -S "$PWD/.tmp/tmux-d6.sock" ls`. The current helper uses no custom socket.
 
 Preview the d6 commands without starting a model or downloading files:
 
@@ -152,7 +161,6 @@ separate commands in the README.
 | `configs/rtx6000.yaml` | Research revision `91a57fe2b779bbd12c0f74d1f518cbd5b84e8d0d`, 36 GiB/GPU budget |
 | `data/raw/` | Generated/imported prompts and smoke sample |
 | `results/varloop/`, `results/varloop-d6/` | Smoke records, stage shards, manifests, cohorts, calibration, analysis |
-| `.tmp/tmux-NODE.sock` | Dedicated tmux socket for that node |
 | `logs/run-*.log` | Timestamped combined stdout/stderr |
 
 Runtime outputs are ignored by Git. The scripts override inherited cache/temp
