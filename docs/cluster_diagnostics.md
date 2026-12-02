@@ -1,5 +1,36 @@
 # Separate node failures from Inkling loading failures
 
+## Observed d6 result: model-independent SIGTERM
+
+The user ran the controls manually on December 2, 2026. Reading the saved
+artifacts established:
+
+| Control | Observed result |
+| --- | --- |
+| `idle`, GPUs 0/1 | Completed 120 seconds, exit status 0 |
+| `cuda`, same GPUs | SIGTERM received about 19.3 seconds after startup; exit status 143 |
+| Signal sender | UID **0**, PID **3414790**, raw signal code **0**, at **23:03:02.071228 UTC** (3:03:02 p.m. PST) |
+| Last CUDA sample | Approximately **28,020 MiB used** and **20,520 MiB free** per GPU; worker RSS **953,712 kB** |
+| Worker stage | Resident-memory/BF16-matmul control; no Transformers, checkpoint, or Inkling import; no preceding CUDA exception in its log |
+
+Evidence directories under `results/diagnostics/` are
+`20261202T230042Z-idle-3410030` and `20261202T230242Z-cuda-3414472`.
+The CUDA supervisor PID was **3414472**, worker PID **3414477**, and job UID
+**1000819**. The supervisor recorded the received signal before initiating its
+own worker cleanup. Repeated worker signal messages during teardown are not
+evidence of additional independent initial terminations.
+
+**This termination does not require Inkling weights, quantization, architecture,
+or our experiment stack.** A root-originated stop was observed in the control.
+The sender's process metadata was unavailable when sampled, so the record does
+not distinguish an operator from an automated service or identify its reason.
+The free-memory sample is not proof about allocation limits or host policies.
+Further Inkling loads are unnecessary to establish this model-independent
+reproduction. Ask a host administrator to identify the recorded sender/action
+at the timestamp above.
+
+## Diagnostic procedure
+
 The December 2, 22:50:53 UTC run received SIGTERM in both its pipeline and
 launcher. That establishes a stop request, not the sender's identity or cause.
 The same symptoms can result from a resource policy reacting to loading, an
