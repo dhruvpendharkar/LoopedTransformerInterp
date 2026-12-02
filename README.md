@@ -182,3 +182,5 @@ For the notebook, install `python -m pip install -e ".[notebooks]"` and open `no
 [Component-by-component experiment mapping, output schemas, analysis interpretation, and validation limits](docs/experiments.md).
 
 [Loader comparison with public interpretability projects and standalone loading diagnostics](docs/loader_audit.md).
+
+[Controlled node/CUDA/Transformers/Inkling comparisons and signal recording](docs/cluster_diagnostics.md).

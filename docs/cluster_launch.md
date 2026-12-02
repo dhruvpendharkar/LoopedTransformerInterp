@@ -69,6 +69,9 @@ DRY_RUN=1 bash scripts/launch_d6.sh
 
 ### If a worker exits with status -15
 
+For user-launched comparisons that separate node/CUDA/Transformers controls from
+Inkling loading, follow [the diagnostic workflow](cluster_diagnostics.md).
+
 Python's subprocess return code `-15` means the worker was terminated by
 `SIGTERM`. It does not identify the sender or establish why the signal was sent.
 The launcher stops the remaining workers after a failure, so subsequent worker
