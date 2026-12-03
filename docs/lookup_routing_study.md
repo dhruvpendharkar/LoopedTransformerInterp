@@ -7,14 +7,12 @@ The job is staged for manual launch. No agent starts GPU inference.
 
 ## Launch on d6
 
-Use your normal tmux server. The node currently exposes seven healthy 48 GB
-A6000s, GPU indices 0–6. The frozen plan assigns three replicas to **(0,1)**,
-**(2,3)** and **(4,5,6)**. The third replica uses all three remaining GPUs for
-layer placement; a single 48 GB GPU cannot hold the BF16 checkpoint. This uses
-every allocated GPU without changing precision. It is Accelerate layer dispatch,
-not tensor parallelism, and does not guarantee simultaneous 100% GPU utilization.
-GPU 7 is not exposed and is not selected. A busy or missing planned GPU stops
-launch rather than being silently shared or replaced.
+Use your normal tmux server. The launcher and staged plan select GPUs **0–3**,
+with two replicas on **(0,1)** and **(2,3)**. Each replica uses Accelerate layer
+dispatch because a single 48 GB A6000 cannot hold the BF16 checkpoint. This does
+not guarantee simultaneous 100% GPU utilization. GPUs 4–6 are excluded from this
+run. A busy or missing planned GPU stops launch rather than being silently
+shared or replaced.
 
 Inside your manually created tmux session:
 
@@ -22,11 +20,11 @@ Inside your manually created tmux session:
 cd ~/LoopedTransformerInterp
 git pull --ff-only
 nvidia-smi
-GPU_IDS=auto bash scripts/launch_lookup.sh
+GPU_IDS=0,1,2,3 bash scripts/launch_lookup.sh
 ```
 
-Explicit `GPU_IDS=auto` overrides the old `GPU_IDS=0,1` or `0,1,2,3` shell
-setting. The staged `results/lookup-routing-v1/node_plan.json` fixes the actual
+Explicit `GPU_IDS=0,1,2,3` overrides any older GPU selection in your shell.
+The staged `results/lookup-routing-v1/node_plan.json` fixes the actual
 GPU UUIDs and layout. Subsequent stages/resume keep that layout. Override
 `CPU_THREADS` to change the per-worker CPU setting before creating a new plan;
 the default is 8 per replica. The job does not modify unrelated tmux sessions.
@@ -121,7 +119,7 @@ logits within 1e-4. Each replica runs these checks before its pilot/main work;
 each main case repeats them. Expected hook coverage is enforced.
 
 There are **60 relevant/unrelated/random conditions + 4 self checks per case**.
-Together with five native forwards this is **55,200 main forwards** across three
+Together with five native forwards this is **55,200 main forwards** across two
 replicas, before pilot/smoke work. The rank logs record measured case times;
 use pilot timings as a rough guide, recognizing the main case executes many more
 forwards. This is a substantial follow-up, not a two-minute diagnostic.
@@ -167,8 +165,8 @@ Read-only preparation commands (no model inference):
 ```bash
 source scripts/runtime_env.sh
 CUDA_VISIBLE_DEVICES='' .venv/bin/python -m inkling_interp.lookup_cli prepare
-.venv/bin/python -m inkling_interp.lookup_cli plan --gpu-ids auto
-DRY_RUN=1 GPU_IDS=auto bash scripts/launch_lookup.sh
+.venv/bin/python -m inkling_interp.lookup_cli plan --gpu-ids 0,1,2,3
+DRY_RUN=1 GPU_IDS=0,1,2,3 bash scripts/launch_lookup.sh
 ```
 
 Tests cover graph ground truth, label balance and seed separation; actual tiny

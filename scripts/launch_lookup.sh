@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Start manually inside your normal tmux session. Uses every currently free,
-# healthy 48 GB GPU on the node, grouped into replicas of at least two GPUs.
+# Start manually inside your normal tmux session. Defaults to two model
+# replicas on GPUs (0,1) and (2,3); GPU_IDS can override this selection.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/runtime_env.sh"
-GPU_IDS="${GPU_IDS:-auto}"
+GPU_IDS="${GPU_IDS:-0,1,2,3}"
 CPU_THREADS="${CPU_THREADS:-8}"
 CONFIG="${CONFIG:-configs/lookup_routing.yaml}"
 DATA="${DATA:-data/lookup-routing-v1}"
