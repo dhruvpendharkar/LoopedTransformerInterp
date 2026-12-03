@@ -185,3 +185,5 @@ For the notebook, install `python -m pip install -e ".[notebooks]"` and open `no
 [Loader comparison with public interpretability projects and standalone loading diagnostics](docs/loader_audit.md).
 
 [Controlled node/CUDA/Transformers/Inkling comparisons and signal recording](docs/cluster_diagnostics.md).
+
+[New crossed-donor lookup study: all available GPUs, pilot quality gates, content-versus-answer-copying interventions, and family-level evaluation](docs/lookup_routing_study.md).

@@ -225,6 +225,7 @@ __marimo__/
 # Experiment inputs, checkpoints, and generated outputs
 data/raw/
 data/cohorts/
+data/lookup-routing-*/
 results/
 *.pt
 *.safetensors

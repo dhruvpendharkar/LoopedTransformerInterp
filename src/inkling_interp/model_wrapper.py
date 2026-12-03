@@ -42,6 +42,82 @@ def validate_loading_info(info):
     }
 
 
+def encode_prompt(tokenizer, settings, example, device="cpu", processor=None):
+    """Shared CPU/GPU prompt encoding; no weights are needed for token audits."""
+    processor = processor or tokenizer
+    messages = [{"role": "user", "content": [{"type": "text", "text": example.prompt}]}]
+    rendered = processor.apply_chat_template(
+        messages, reasoning_effort="none", tokenize=False, add_generation_prompt=True
+    )
+    # Confirm the template actually consumes reasoning_effort, not just a permissive kwarg.
+    high = processor.apply_chat_template(
+        messages, reasoning_effort="high", tokenize=False, add_generation_prompt=True
+    )
+    if high == rendered:
+        raise RuntimeError("Chat template ignores reasoning_effort; no-CoT cannot be verified")
+    if re.search(r"Thinking effort level:\s*0(?:\.0)?<\|end_message\|>", rendered) is None:
+        raise RuntimeError("Template does not contain the verified zero-effort system signal")
+    prefill = settings.get("assistant_prefill", "auto")
+    if prefill == "auto":
+        header = "<|message_model|><|content_text|>"
+        if rendered.endswith(header):
+            pass
+        elif rendered.endswith("<|message_model|>"):
+            rendered += "<|content_text|>"
+        elif rendered.endswith("<|end_message|>"):
+            rendered += header
+        else:
+            raise RuntimeError(
+                "Unknown assistant boundary; inspect the template and set assistant_prefill explicitly"
+            )
+    else:
+        rendered += prefill
+    rendered += settings.get("response_prefix", "")
+    inputs = tokenizer(rendered, add_special_tokens=False, return_tensors="pt")
+    prompt_ids = inputs["input_ids"][0].tolist()
+    if len(prompt_ids) > settings["max_tokens"]:
+        raise InvalidExample(
+            f"Prompt has {len(prompt_ids)} tokens; limit={settings['max_tokens']}"
+        )
+    prefix = settings.get("answer_prefix", "")
+    if prefix and not prefix.isspace():
+        raise ValueError(
+            "answer_prefix may contain only whitespace; put text in assistant_prefill"
+        )
+    answer = prefix + example.answer
+    # Check continuation in context, including boundary merges.
+    full_ids = tokenizer.encode(rendered + answer, add_special_tokens=False)
+    if full_ids[: len(prompt_ids)] != prompt_ids:
+        raise InvalidExample(
+            "Answer merges across prompt boundary; revise assistant_prefill/answer_prefix"
+        )
+    answer_ids = full_ids[len(prompt_ids) :]
+    if not answer_ids:
+        raise InvalidExample("Empty answer token sequence")
+    if settings.get("require_single_token", True) and len(answer_ids) != 1:
+        raise InvalidExample(
+            f"Answer is {len(answer_ids)} tokens; strict screening requires one"
+        )
+    # An initial whitespace-only token is not a verifiable first answer token.
+    if not tokenizer.decode(answer_ids[:1]).strip():
+        raise InvalidExample("First answer token is whitespace; use single choice labels")
+    bridge = None
+    if example.bridge:
+        ids = tokenizer.encode(
+            rendered + prefix + example.bridge, add_special_tokens=False
+        )
+        if ids[: len(prompt_ids)] == prompt_ids and len(ids) > len(prompt_ids):
+            bridge = ids[len(prompt_ids)]
+    return Encoded(
+        {k: v.to(device) for k, v in inputs.items()},
+        answer_ids[0],
+        bridge,
+        answer_ids,
+        len(prompt_ids),
+        rendered,
+    )
+
+
 class ModelWrapper:
     """BF16, no-cache eager inference with a strict hook contract.
 
@@ -179,76 +255,7 @@ class ModelWrapper:
         return self.llm.embed_tokens.weight.device
 
     def encode(self, example):
-        messages = [{"role": "user", "content": [{"type": "text", "text": example.prompt}]}]
-        rendered = self.processor.apply_chat_template(
-            messages, reasoning_effort="none", tokenize=False, add_generation_prompt=True
-        )
-        # Confirm the template actually consumes reasoning_effort, not just a permissive kwarg.
-        high = self.processor.apply_chat_template(
-            messages, reasoning_effort="high", tokenize=False, add_generation_prompt=True
-        )
-        if high == rendered:
-            raise RuntimeError("Chat template ignores reasoning_effort; no-CoT cannot be verified")
-        if re.search(r"Thinking effort level:\s*0(?:\.0)?<\|end_message\|>", rendered) is None:
-            raise RuntimeError("Template does not contain the verified zero-effort system signal")
-        prefill = self.settings.get("assistant_prefill", "auto")
-        if prefill == "auto":
-            header = "<|message_model|><|content_text|>"
-            if rendered.endswith(header):
-                pass
-            elif rendered.endswith("<|message_model|>"):
-                rendered += "<|content_text|>"
-            elif rendered.endswith("<|end_message|>"):
-                rendered += header
-            else:
-                raise RuntimeError(
-                    "Unknown assistant boundary; inspect the template and set assistant_prefill explicitly"
-                )
-        else:
-            rendered += prefill
-        inputs = self.tokenizer(rendered, add_special_tokens=False, return_tensors="pt")
-        prompt_ids = inputs["input_ids"][0].tolist()
-        if len(prompt_ids) > self.settings["max_tokens"]:
-            raise InvalidExample(
-                f"Prompt has {len(prompt_ids)} tokens; limit={self.settings['max_tokens']}"
-            )
-        prefix = self.settings.get("answer_prefix", "")
-        if prefix and not prefix.isspace():
-            raise ValueError(
-                "answer_prefix may contain only whitespace; put text in assistant_prefill"
-            )
-        answer = prefix + example.answer
-        # Check continuation in context, including boundary merges.
-        full_ids = self.tokenizer.encode(rendered + answer, add_special_tokens=False)
-        if full_ids[: len(prompt_ids)] != prompt_ids:
-            raise InvalidExample(
-                "Answer merges across prompt boundary; revise assistant_prefill/answer_prefix"
-            )
-        answer_ids = full_ids[len(prompt_ids) :]
-        if not answer_ids:
-            raise InvalidExample("Empty answer token sequence")
-        if self.settings.get("require_single_token", True) and len(answer_ids) != 1:
-            raise InvalidExample(
-                f"Answer is {len(answer_ids)} tokens; strict screening requires one"
-            )
-        # An initial whitespace-only token is not a verifiable first answer token.
-        if not self.tokenizer.decode(answer_ids[:1]).strip():
-            raise InvalidExample("First answer token is whitespace; use single choice labels")
-        bridge = None
-        if example.bridge:
-            ids = self.tokenizer.encode(
-                rendered + prefix + example.bridge, add_special_tokens=False
-            )
-            if ids[: len(prompt_ids)] == prompt_ids and len(ids) > len(prompt_ids):
-                bridge = ids[len(prompt_ids)]
-        return Encoded(
-            {k: v.to(self.input_device) for k, v in inputs.items()},
-            answer_ids[0],
-            bridge,
-            answer_ids,
-            len(prompt_ids),
-            rendered,
-        )
+        return encode_prompt(self.tokenizer, self.settings, example, self.input_device, self.processor)
 
     @contextlib.contextmanager
     def passes(self, number):
