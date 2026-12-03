@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# User-launched d6 profile: three replicas on the six healthy, idle A6000 GPUs.
+# User-launched d6 profile: two replicas on GPUs 0/1 and 2/3.
 set -euo pipefail
-export GPU_IDS="${GPU_IDS-0,1,2,3,4,5}"
+export GPU_IDS="${GPU_IDS-0,1,2,3}"
 export GPUS_PER_WORKER="${GPUS_PER_WORKER:-2}"
 export CONFIG="${CONFIG:-configs/rtx6000.yaml}"
-# A new worker topology needs new journals; preserve the two-worker d4 outputs.
-export OUTPUT="${OUTPUT:-results/varloop-d6}"
-export SMOKE_INPUT="${SMOKE_INPUT:-data/raw/smoke-d6.jsonl}"
-export SMOKE_COUNT="${SMOKE_COUNT:-3}"
+# Fresh journals for the two-worker topology; keep earlier d4/d6 artifacts.
+export OUTPUT="${OUTPUT:-results/varloop-d6-gpu0-3}"
+export SMOKE_INPUT="${SMOKE_INPUT:-data/raw/smoke-d6-gpu0-3.jsonl}"
+export SMOKE_COUNT="${SMOKE_COUNT:-2}"
 exec bash "$(dirname "${BASH_SOURCE[0]}")/run_experiments.sh"

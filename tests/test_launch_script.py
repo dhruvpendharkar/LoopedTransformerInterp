@@ -173,7 +173,7 @@ def test_full_pipeline_dry_run_previews_stages_without_running_python(tmp_path):
     assert "inkling_interp.cli analyze" in result.stdout
 
 
-def test_d6_profile_uses_six_gpus_and_separate_three_worker_outputs(tmp_path):
+def test_d6_profile_uses_only_gpus_zero_to_three_and_fresh_outputs(tmp_path):
     env = dict(os.environ)
     for name in ("GPU_IDS", "GPUS_PER_WORKER", "OUTPUT", "SMOKE_INPUT", "SMOKE_COUNT"):
         env.pop(name, None)
@@ -183,11 +183,12 @@ def test_d6_profile_uses_six_gpus_and_separate_three_worker_outputs(tmp_path):
         text=True, capture_output=True,
     )
     assert result.returncode == 0, result.stderr
-    assert "GPUs: 0,1,2,3,4,5 | GPUs per worker: 2" in result.stdout
-    assert "--count 3 --output data/raw/smoke-d6.jsonl" in result.stdout
-    assert "--input data/raw/smoke-d6.jsonl --output results/varloop-d6" in result.stdout
-    assert "--means results/varloop-d6/means/control_means.pt" in result.stdout
-    assert "--run results/varloop-d6 --output results/varloop-d6/analysis" in result.stdout
+    assert "GPUs: 0,1,2,3 | GPUs per worker: 2" in result.stdout
+    assert "GPUs: 0,1,2,3,4" not in result.stdout
+    assert "--count 2 --output data/raw/smoke-d6-gpu0-3.jsonl" in result.stdout
+    assert "--input data/raw/smoke-d6-gpu0-3.jsonl --output results/varloop-d6-gpu0-3" in result.stdout
+    assert "--means results/varloop-d6-gpu0-3/means/control_means.pt" in result.stdout
+    assert "--run results/varloop-d6-gpu0-3 --output results/varloop-d6-gpu0-3/analysis" in result.stdout
 
 
 @pytest.mark.parametrize("existing", [False, True])

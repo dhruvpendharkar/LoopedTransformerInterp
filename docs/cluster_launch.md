@@ -2,13 +2,13 @@
 
 ## Current d6 profile
 
-The latest December 2 terminal snapshot showed **d6**, with GPUs **0–5** idle
-and healthy; GPUs 6–7 reported unsupported status and are excluded. The d6
-profile uses three workers on `(0,1)`, `(2,3)`, and `(4,5)`. It uses a separate
-three-prompt smoke sample so every worker receives a smoke prompt. A fresh
-`results/varloop-d6/` directory preserves the partial two-worker d4 run and avoids
-incompatible resume manifests. The repository environment and checkpoint cache
-are already present on the shared home filesystem.
+After the node reboot, the user reported that the CUDA control completed with
+status 0. The d6 profile now uses **GPUs 0–3**, with workers on `(0,1)` and
+`(2,3)`. GPUs **4,5,6** are reserved for the user's other project.
+A separate two-prompt smoke sample exercises both workers. A fresh
+`results/varloop-d6-gpu0-3/` directory preserves the previous three-worker d6 run
+and partial d4 run and avoids incompatible resume manifests. The repository
+environment and checkpoint cache are already present on the shared home filesystem.
 
 In your current d6 SSH shell:
 
@@ -24,8 +24,11 @@ Inside the new tmux session, recheck GPU availability, then launch yourself:
 cd ~/LoopedTransformerInterp
 tmux set-window-option remain-on-exit on
 nvidia-smi
-bash scripts/launch_d6.sh
+GPU_IDS=0,1,2,3 bash scripts/launch_d6.sh
 ```
+
+The explicit `GPU_IDS` setting also replaces `GPU_IDS=0,1` left over from the
+single-pair diagnostic. It limits every stage of this job to GPUs 0–3.
 
 No setup reinstall is needed for the verified existing environment (Python
 3.12.3, PyTorch 2.14.1+cu126, Transformers 5.24.0). For a genuinely fresh clone,
@@ -188,7 +191,8 @@ separate commands in the README.
 | `.tmp/` | Temporary downloads, installation files, and CPU-test scratch space |
 | `configs/rtx6000.yaml` | Research revision `91a57fe2b779bbd12c0f74d1f518cbd5b84e8d0d`, 36 GiB/GPU budget |
 | `data/raw/` | Generated/imported prompts and smoke sample |
-| `results/varloop/`, `results/varloop-d6/` | Smoke records, stage shards, manifests, cohorts, calibration, analysis |
+| `results/varloop-d6-gpu0-3/` | Current d6 smoke records, stage shards, manifests, cohorts, calibration, analysis |
+| `results/varloop/`, `results/varloop-d6/` | Earlier d4/d6 runs, preserved |
 | `logs/run-*.log` | Timestamped combined stdout/stderr |
 
 Runtime outputs are ignored by Git. The scripts override inherited cache/temp

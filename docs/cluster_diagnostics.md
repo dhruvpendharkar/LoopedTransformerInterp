@@ -29,6 +29,11 @@ Further Inkling loads are unnecessary to establish this model-independent
 reproduction. Ask a host administrator to identify the recorded sender/action
 at the timestamp above.
 
+After the subsequent node reboot, the user reported that the CUDA control
+completed with status 0. The earlier termination did not reproduce in that
+post-reboot control. Its original cause remains unconfirmed. The current
+experiment allocation is GPUs **0–3**; GPUs **4–6** belong to the user's other project.
+
 ## Diagnostic procedure
 
 The December 2, 22:50:53 UTC run received SIGTERM in both its pipeline and
@@ -77,16 +82,16 @@ Change those durations with `--duration` and `--timeout`. These are short
 diagnostic controls, not long hardware reliability certifications. The CUDA
 control checks free memory and requires 2 GiB headroom before allocation.
 
-If single-replica comparisons pass, test the original concurrency level with
-GPUs 0–5 still free:
+If single-replica comparisons pass, test the current two-worker concurrency
+level with GPUs 0–3 still free:
 
 ```bash
-GPU_IDS=0,1,2,3,4,5 bash scripts/diagnose_node.sh cuda
-GPU_IDS=0,1,2,3,4,5 bash scripts/diagnose_node.sh tiny
-GPU_IDS=0,1,2,3,4,5 bash scripts/diagnose_node.sh inkling-load
+GPU_IDS=0,1,2,3 bash scripts/diagnose_node.sh cuda
+GPU_IDS=0,1,2,3 bash scripts/diagnose_node.sh tiny
+GPU_IDS=0,1,2,3 bash scripts/diagnose_node.sh inkling-load
 ```
 
-Each two-GPU group gets its own worker, matching the three replicas in the d6
+Each two-GPU group gets its own worker, matching the two replicas in the current d6
 experiment launch. Inputs/configuration and kernel flags remain fixed across
 the comparison. The 27 GiB control matches approximate **resident GPU memory**,
 not transient CPU conversion buffers, CPU work, checkpoint I/O, or every CUDA
@@ -103,7 +108,7 @@ does not prove the entire driver/cluster or large-model path is correct.
 | CUDA passes; tiny Llama fails | Basic matmul/memory works, but the Transformers inference/runtime path warrants investigation. |
 | Other controls pass; Inkling load fails | Narrowed to Inkling checkpoint conversion/loading, its additional resource profile, or policies reacting to it. This alone does not establish bad weights. |
 | Inkling loads; only forward fails | The observed failure requires something after loading; focus on the forward path. |
-| One replica passes; three fail | Concurrency or aggregate resources matter. Inspect peak process RAM, GPU allocation, and resource limits. |
+| One replica passes; two fail | Concurrency or aggregate resources matter. Inspect peak process RAM, GPU allocation, and resource limits. |
 | The identical pinned test passes elsewhere, fails on d6 | Supports a node/environment-specific difference. Compare versions, drivers, GPUs and host policies before attributing it. |
 
 For a cross-node comparison, use the same checkout/environment, checkpoint

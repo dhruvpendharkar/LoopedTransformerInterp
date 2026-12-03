@@ -13,8 +13,9 @@ smoke, screening, and the mechanistic stages in order when you launch it yoursel
 The defaults select GPUs **0,1,2,3**, which appeared idle on d4 in the December 2
 terminal snapshot. Recheck availability immediately before launching.
 
-For d6, use `scripts/launch_d6.sh`: GPUs **0–5**, three two-GPU workers, and a
-fresh `results/varloop-d6/` directory. `scripts/tmux_session.sh` creates or
+For d6, use `scripts/launch_d6.sh`: GPUs **0–3**, two two-GPU workers, and a
+fresh `results/varloop-d6-gpu0-3/` directory. GPUs 4–6 are reserved for the user's
+other project. `scripts/tmux_session.sh` creates or
 reattaches a session on your normal tmux server and preserves dead panes.
 Manual `tmux new -s inkling-d6` / `tmux attach -t inkling-d6` work too.
 Launch the GPU script yourself inside the session.
