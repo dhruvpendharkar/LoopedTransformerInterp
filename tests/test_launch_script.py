@@ -174,11 +174,17 @@ def test_full_pipeline_dry_run_previews_stages_without_running_python(tmp_path):
 
 
 def test_d6_profile_uses_only_gpus_zero_to_three_and_fresh_outputs(tmp_path):
+    # Runtime scripts resolve their checkout from their own path, not cwd.
+    # Isolate the fixture from data left by real runs in the developer checkout.
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for name in ("launch_d6.sh", "run_experiments.sh", "launch_node.sh", "runtime_env.sh"):
+        shutil.copy(SCRIPT.parent / name, scripts / name)
     env = dict(os.environ)
-    for name in ("GPU_IDS", "GPUS_PER_WORKER", "OUTPUT", "SMOKE_INPUT", "SMOKE_COUNT"):
+    for name in ("GPU_IDS", "GPUS_PER_WORKER", "OUTPUT", "SMOKE_INPUT", "SMOKE_COUNT", "CANDIDATES"):
         env.pop(name, None)
     result = subprocess.run(
-        ["bash", str(SCRIPT.parent / "launch_d6.sh")], cwd=tmp_path,
+        ["bash", str(scripts / "launch_d6.sh")], cwd=tmp_path,
         env=env | {"DRY_RUN": "1", "PYTHON": "/missing/python"},
         text=True, capture_output=True,
     )
