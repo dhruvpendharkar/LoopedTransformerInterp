@@ -187,3 +187,5 @@ For the notebook, install `python -m pip install -e ".[notebooks]"` and open `no
 [Controlled node/CUDA/Transformers/Inkling comparisons and signal recording](docs/cluster_diagnostics.md).
 
 [New crossed-donor lookup study: GPUs 0–3, pilot quality gates, content-versus-answer-copying interventions, and family-level evaluation](docs/lookup_routing_study.md).
+
+[Complete results for the blog: tables, methodology, interpretation, and limitations from both experiment rounds](docs/experimental_results_for_blog.md), with [full statistical tables](docs/experimental_results_full_tables.md).
