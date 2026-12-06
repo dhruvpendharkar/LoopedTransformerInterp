@@ -19,7 +19,8 @@ if [[ ! -x .venv/bin/python ]]; then
 fi
 "${uv_command[@]}" pip install --python .venv/bin/python \
   --index-url https://download.pytorch.org/whl/cu126 'torch==2.14.1'
-"${uv_command[@]}" pip install --python .venv/bin/python -e '.[data,dev]'
+"${uv_command[@]}" pip install --python .venv/bin/python -e '.[model,legacy,dev]'
 .venv/bin/python -m pip check
 CUDA_VISIBLE_DEVICES='' .venv/bin/python -m pytest -q --basetemp="$REPO_ROOT/.tmp/pytest"
-echo "Setup complete. Start the GPU job yourself with: bash scripts/run_experiments.sh"
+echo "Setup complete. Prepare calibration with: .venv/bin/python -m inkling_eval.cli prepare"
+echo "Model episodes additionally require a local Docker/Podman image; see README.md."

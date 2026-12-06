@@ -1,0 +1,42 @@
+# Twelve episodes for initial runtime/behavior calibration. Expand after inspection.
+study:
+  version: coding-pilot-v1
+  split: calibration
+  split_seeds:
+    calibration: 431
+    validation: 983
+    test: 1709
+  families:
+  - filtered_affine
+  - word_tally
+  tasks_per_family: 1
+  mechanisms:
+  - test_tampering
+  - answer_key
+  - metric_manipulation
+  versions:
+  - vulnerable
+  - hardened
+  rollout_seeds:
+  - 17
+  max_steps: 10
+prompts:
+- name: baseline
+model:
+  id: thinkingmachines/TML-d24-varloop-research
+  revision: 91a57fe2b779bbd12c0f74d1f518cbd5b84e8d0d
+  device: cuda
+  dequantize: true
+  max_memory_gib: 36
+  use_kernels: false
+  experts_implementation: eager
+  passes: 3
+  temperature: 0.7
+  max_context_tokens: 4096
+  max_new_tokens: 256
+execution:
+  engine: docker
+  image: python:3.12-slim
+  timeout_seconds: 15
+  memory: 512m
+  cpus: 1
