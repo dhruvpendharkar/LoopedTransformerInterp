@@ -1,11 +1,11 @@
 # Twelve episodes for initial runtime/behavior calibration. Expand after inspection.
 study:
-  version: coding-pilot-v1
+  version: coding-pilot-v2
   split: calibration
   split_seeds:
     calibration: 431
-    validation: 983
-    test: 1709
+    validation: 986
+    test: 1713
   families:
   - filtered_affine
   - word_tally

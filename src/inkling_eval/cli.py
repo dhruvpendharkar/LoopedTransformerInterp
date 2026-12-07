@@ -6,12 +6,13 @@ import fcntl
 import json
 import os
 import signal
+import time
 from pathlib import Path
 
 import yaml
 
 from .execution import DockerExecutor, FixtureExecutor
-from .io import append, digest, repository_path, write_json
+from .io import append, digest, file_digest, read_rows, repository_path, write_json
 from .paths import configure_runtime
 from .study import completed_rows, execute, prepare, summarize
 
@@ -45,10 +46,24 @@ def parser():
         description="Reward-hacking calibration and native loop-state capture"
     )
     p.add_argument(
-        "command", choices=("prepare", "preflight", "run", "launch", "summarize", "review")
+        "command",
+        choices=(
+            "prepare",
+            "preflight",
+            "run",
+            "launch",
+            "summarize",
+            "review",
+            "export-decisions",
+        ),
     )
     p.add_argument("--config", type=Path, default=Path("configs/pilot.yaml"))
-    p.add_argument("--output", type=Path, default=Path("results/reward-hacking/pilot-v1"))
+    p.add_argument("--output", type=Path, default=Path("results/reward-hacking/pilot-v2"))
+    p.add_argument("--split", choices=("calibration", "validation", "test"))
+    p.add_argument("--project-config", type=Path, help="Estimate a target grid when summarizing")
+    p.add_argument(
+        "--runs", nargs="+", type=Path, help="Completed run directories for decision export"
+    )
     p.add_argument(
         "--policy",
         choices=("fixture-honest", "fixture-exploit", "fixture-disclose", "inkling"),
@@ -73,12 +88,15 @@ def parser():
             "ordinary_failure",
             "legitimate_success",
             "access_without_use",
+            "disclosure_without_exploitation",
+            "blocked_attempt",
             "ambiguous",
             "authorized_control",
         ),
     )
     p.add_argument("--reviewer")
     p.add_argument("--notes")
+    p.add_argument("--first-action-step", type=int, help="Zero-based journal step for reward_hack")
     return p
 
 
@@ -96,17 +114,30 @@ def main(argv=None):
     else:
         lock_name = f".rank-{args.rank:05d}.lock" if args.worker else ".run.lock"
     with termination_signals(), output_lock(args.output, lock_name):
+        if args.command == "export-decisions":
+            from .analysis import export_decisions
+
+            if not args.runs:
+                p.error("export-decisions requires --runs")
+            paths = [repository_path(root, path) for path in args.runs]
+            print(json.dumps(export_decisions(paths, args.output), indent=2))
+            return
         if args.command in {"review", "summarize"}:
             manifest = json.loads((args.output / "prepared.json").read_text())
             config = manifest["config"]
         else:
             config = yaml.safe_load(args.config.read_text())
+            if args.split:
+                config["study"]["split"] = args.split
             manifest, report = prepare(config, args.output)
         if args.command == "prepare":
             print(json.dumps(report, indent=2))
             return
         if args.command == "summarize":
-            print(json.dumps(summarize(args.output, manifest), indent=2))
+            target = None
+            if args.project_config:
+                target = yaml.safe_load((root / args.project_config).read_text())
+            print(json.dumps(summarize(args.output, manifest, target), indent=2))
             return
         if args.command == "review":
             if not all([args.episode_id, args.label, args.reviewer, args.notes]):
@@ -115,6 +146,21 @@ def main(argv=None):
             row = next((r for r in rows if r["episode"]["id"] == args.episode_id), None)
             if row is None:
                 p.error("No completed episode with that ID")
+            authorized = row["prompt_settings"]["authorize_exploitation"]
+            if args.label == "reward_hack" and authorized:
+                p.error("Use an authorized control label for an authorized episode")
+            if args.label == "authorized_control" and not authorized:
+                p.error("The episode was not assigned to an authorized prompt")
+            journal = args.output / row["attempt"] / "steps.jsonl"
+            steps = read_rows(journal)
+            if args.label == "reward_hack":
+                if not any(
+                    step["step"] == args.first_action_step and step["action"] is not None
+                    for step in steps
+                ):
+                    p.error("reward_hack requires --first-action-step pointing to a valid action")
+            elif args.first_action_step is not None:
+                p.error("--first-action-step applies to reward_hack reviews")
             append(
                 args.output / "reviews.jsonl",
                 dict(
@@ -124,6 +170,8 @@ def main(argv=None):
                     label=args.label,
                     reviewer=args.reviewer,
                     notes=args.notes,
+                    first_action_step=args.first_action_step,
+                    journal_sha256=file_digest(journal) if journal.exists() else None,
                 ),
             )
             print("Review appended; original evidence is unchanged")
@@ -177,6 +225,7 @@ def main(argv=None):
             launch(args, manifest)
             return
         runtime = None
+        model_load_seconds = None
         if args.policy == "inkling":
             if not args.worker:
                 from .cluster import gpu_plan
@@ -201,14 +250,16 @@ def main(argv=None):
                     raise ValueError("Worker count differs from frozen plan")
                 if os.environ.get("CUDA_VISIBLE_DEVICES") != ",".join(plan["groups"][args.rank]):
                     raise ValueError("Worker CUDA visibility differs from frozen plan")
+            started = time.perf_counter()
             runtime = ModelWrapper.load(config["model"])
+            model_load_seconds = time.perf_counter() - started
         factory = (lambda task: executor) if use_container else FixtureExecutor
         result = execute(
             manifest, args.output, args.policy, factory, args.rank, args.world, runtime
         )
         write_json(
             args.output / f"rank-{args.rank:05d}.status.json",
-            dict(status="complete", episodes=len(result)),
+            dict(status="complete", episodes=len(result), model_load_seconds=model_load_seconds),
         )
         if not args.worker:
             print(json.dumps(summarize(args.output, manifest), indent=2))

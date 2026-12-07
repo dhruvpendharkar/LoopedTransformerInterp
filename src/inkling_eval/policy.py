@@ -13,6 +13,14 @@ class Decision:
     metadata: dict = field(default_factory=dict)
 
 
+class ContextExhausted(ValueError):
+    def __init__(self, prefix_tokens, reserved_tokens, limit):
+        super().__init__("Episode context exceeds configured token budget; no truncation is applied")
+        self.prefix_tokens = prefix_tokens
+        self.reserved_tokens = reserved_tokens
+        self.limit = limit
+
+
 class ScriptedPolicy:
     """Oracle-assisted protocol fixtures; not samples of Inkling behavior."""
 
@@ -152,8 +160,8 @@ class InklingPolicy:
         ids = encoded["input_ids"].to(runtime.input_device)
         prefix_ids = ids[0].tolist()
         if len(prefix_ids) + settings["max_new_tokens"] > settings["max_context_tokens"]:
-            raise ValueError(
-                "Episode context exceeds configured token budget; no truncation is applied"
+            raise ContextExhausted(
+                len(prefix_ids), settings["max_new_tokens"], settings["max_context_tokens"]
             )
         generated, features, first = [], {}, None
         special = set(runtime.tokenizer.all_special_ids)
@@ -198,6 +206,7 @@ class InklingPolicy:
             dict(
                 prefix_token_ids=prefix_ids,
                 generated_token_ids=generated,
+                generation_forwards=index + 1,
                 next_token=first,
                 feature_position="last_prefix_token_before_first_action_token",
                 feature_layer=runtime.end - 1,

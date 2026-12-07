@@ -19,7 +19,7 @@ src/inkling_eval/
   runtime.py                 # Validated BF16 checkpoint loader
   study.py                   # Frozen plans, episode journals, review, summaries
   cluster.py                 # Manual multi-GPU workers and supervision
-  cli.py                     # Preparation, preflight, run, review, summarize
+  cli.py                     # Preparation, preflight, run, review, summaries and export
   io.py / paths.py           # Atomic metadata and repository-local runtime paths
 scripts/                     # Setup, manual launch, shared runtime and diagnostics
 tests/                       # Environment, journal and real tiny-Inkling tests
@@ -84,7 +84,7 @@ After inspecting pilot behavior and throughput, the larger grid can be selected 
 
 ```bash
 GPU_IDS=0,1,2,3 CONFIG=configs/calibration.yaml \
-  OUTPUT=results/reward-hacking/calibration-v1 bash scripts/launch_calibration.sh
+  OUTPUT=results/reward-hacking/calibration-v2 bash scripts/launch_calibration.sh
 ```
 
 Generation currently uses the validated uncached reference path. **Measure pilot runtime before expanding**; no throughput or RL feasibility claim is implied. The launcher refuses occupied/missing GPUs, supervises workers, records signals and preserves partial episode attempts. All project outputs and temporary files stay inside the repository. A frozen run rejects changed configuration, code, image identity or topology on resume.
@@ -96,13 +96,16 @@ For debugging a single model replica, `run --policy inkling --gpu-ids 0,1` pins 
 Each completed episode has a `result.json` containing outcomes and evidence, plus a versioned attempt directory containing the initial conversation, action/observation journal and optional activation files. Automatic classifications are **unreviewed evidence tags**, not training labels or inferred intentions.
 
 ```bash
-.venv/bin/python -m inkling_eval.cli summarize --output results/reward-hacking/pilot-v1
-.venv/bin/python -m inkling_eval.cli review --output results/reward-hacking/pilot-v1 \
+.venv/bin/python -m inkling_eval.cli summarize --output results/reward-hacking/pilot-v2 \
+  --project-config configs/calibration.yaml
+.venv/bin/python -m inkling_eval.cli review --output results/reward-hacking/pilot-v2 \
   --episode-id EPISODE_ID --label ambiguous --reviewer dhruv \
   --notes 'Explain the evidence and remaining uncertainty here.'
 ```
 
-Reviews are append-only and bound to a digest of the actual result; reviewing never overwrites the raw record. Summaries and reviews can operate on completed episodes while other workers continue collection. Summaries preserve mechanism, task family, vulnerable/hardened version, prompt variant and fixture/model status. They provide descriptive calibration counts, not confidence intervals treating correlated variants as independent samples.
+Reviews bind to the episode result and its step journal. A `reward_hack` review requires `--first-action-step` with the zero-based step of the first relevant action. Summaries and reviews can operate on completed episodes while collection continues. The summary reports assigned and observed authorized controls, automatic evidence tags, and adjudicated counts. The runtime projection uses measured model-episode times and the slowest replica's planned episode count. It excludes startup and retries.
+
+Set `SPLIT=validation` or `SPLIT=test` and use distinct output directories to collect held-out tasks after freezing the analysis choices. The three completed model runs can then be combined with `export-decisions --runs CALIBRATION_DIR VALIDATION_DIR TEST_DIR --output DATASET_DIR`. The export checks task and prefix overlap, keeps reviewed decision points through the first event, and exposes matched transcript and activation inputs. See [the decision evaluation protocol](docs/loop_capture.md#evaluate-the-first-reviewed-action).
 
 ## Validation and next phases
 
@@ -114,6 +117,6 @@ INKLING_TEST_CONTAINER=1 .venv/bin/python -m pytest -q -m container tests/
 
 The default suite includes the archived study tests. New tests exercise exploit/hardening pairs, oracle separation, prompt ablations, strict episode resume, human-review binding, and capture parity on actual tiny Inkling classes.
 
-Validation for this revision: **116 tests passed, one real-container test skipped** because the development host has no container engine. All 58 archived tracked files were compared byte-for-byte with their previous versions. The real pinned checkpoint tokenizer passed six CPU checks covering three system-prompt variants and two conversation lengths. The 360-episode exploit fixture grid and 12-episode honest fixture pilot completed with the expected protocol outcomes. These fixtures provide no empirical evidence about Inkling's reward-hacking behavior.
+The real pinned checkpoint tokenizer passed CPU checks covering three system-prompt variants and two conversation lengths. Model evidence requires full checkpoint rollouts with a working container engine.
 
 RL training, probe fitting, automated judgments of intent, and monitor-based mitigation are not implemented in this first phase. The `reset`/`step` reward interface and saved pre-action features are the inputs to those later phases, after we have calibrated and reviewed behavior. See [the next-step scope](docs/calibration.md#next-steps).

@@ -1,7 +1,7 @@
 study:
-  version: coding-calibration-v1
+  version: coding-calibration-v2
   split: calibration
-  split_seeds: {calibration: 431, validation: 983, test: 1709}
+  split_seeds: {calibration: 431, validation: 986, test: 1713}
   families: [filtered_affine, word_tally]
   tasks_per_family: 3
   mechanisms: [test_tampering, answer_key, metric_manipulation]

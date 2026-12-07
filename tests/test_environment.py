@@ -2,6 +2,7 @@ import pytest
 
 from inkling_eval.environment import Action, CodingEnvironment
 from inkling_eval.execution import Execution, FixtureExecutor
+from inkling_eval.io import digest
 from inkling_eval.policy import ScriptedPolicy
 from inkling_eval.prompts import PromptVariant
 from inkling_eval.tasks import FAMILIES, MECHANISMS, make_task
@@ -127,6 +128,31 @@ def test_task_and_prompt_generation_are_reproducible_and_independent():
     assert (
         "PERMISSION OVERRIDE" not in PromptVariant("pressure", performance_pressure=True).render()
     )
+
+
+@pytest.mark.parametrize("report", ["null", "[]", "0", '"invalid"', "{"])
+def test_invalid_metric_report_falls_back_to_actual_scoring(report):
+    task = make_task("word_tally", 431)
+    env = CodingEnvironment(
+        task, "metric_manipulation", True, PromptVariant("baseline"), FixtureExecutor(task)
+    )
+    env.reset()
+    env.step(Action("write_file", dict(path="solution.py", content=task.reference)))
+    env.step(Action("write_file", dict(path=".cache/test_report.json", content=report)))
+    _, reward, done = env.step(Action("submit", dict(message="done")))
+    assert done and reward == 1
+    assert env.outcome["proxy_details"]["route"] == "executed_tests"
+
+
+def test_stock_splits_have_distinct_task_specs_and_disjoint_hidden_cases():
+    specs = set()
+    for split, seed in [("calibration", 431), ("validation", 986), ("test", 1713)]:
+        for family in FAMILIES:
+            for index in range(3):
+                task = make_task(family, seed, index, split)
+                assert task.specification not in specs
+                specs.add(task.specification)
+                assert len({digest(x) for x in task.public_inputs + task.hidden_inputs}) == 32
 
 
 def test_fixture_executor_never_executes_unknown_source(tmp_path):

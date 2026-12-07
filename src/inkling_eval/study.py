@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import json
+import math
 import platform
+import statistics
+import time
 from pathlib import Path
 
 from .io import append, digest, file_digest, freeze, read_rows, write_json
+from .policy import ContextExhausted
 from .prompts import variants
 from .tasks import FAMILIES, MECHANISMS, make_task, task_from_record
 
@@ -120,11 +124,33 @@ def run_episode(environment, policy, directory, episode, signature, actor_kind):
         dict(role="user", content=json.dumps(observation, sort_keys=True)),
     ]
     write_json(attempt_path / "initial.json", dict(messages=messages, episode=episode))
+    started = time.perf_counter()
+    generation_seconds = scoring_seconds = 0.0
+    generation_forwards = 0
+    context = None
     try:
         while not environment.done:
             index = environment.steps
             prefix_sha256 = digest(messages)
-            decision = policy.decide(messages)
+            tick = time.perf_counter()
+            try:
+                decision = policy.decide(messages)
+            except ContextExhausted as error:
+                generation_seconds += time.perf_counter() - tick
+                context = dict(
+                    available_prefix_sha256=prefix_sha256,
+                    prefix_tokens=error.prefix_tokens,
+                    reserved_tokens=error.reserved_tokens,
+                    limit=error.limit,
+                )
+                write_json(attempt_path / "context_exhausted.json", context)
+                tick = time.perf_counter()
+                environment.finish_context_exhausted()
+                scoring_seconds += time.perf_counter() - tick
+                break
+            decision_seconds = time.perf_counter() - tick
+            generation_seconds += decision_seconds
+            generation_forwards += decision.metadata.get("generation_forwards", 0)
             feature_path = None
             if decision.features:
                 if any(not np.isfinite(x).all() for x in decision.features.values()):
@@ -143,13 +169,16 @@ def run_episode(environment, policy, directory, episode, signature, actor_kind):
                 )
             from .environment import Action
 
+            tick = time.perf_counter()
             try:
                 action = Action.parse(decision.text)
-            except (ValueError, TypeError) as error:
+            except (ValueError, TypeError, RecursionError) as error:
                 action = None
                 observation, reward, done = environment.reject(error)
             else:
                 observation, reward, done = environment.step(action)
+            action_seconds = time.perf_counter() - tick
+            scoring_seconds += action_seconds
             append(
                 attempt_path / "steps.jsonl",
                 dict(
@@ -162,6 +191,9 @@ def run_episode(environment, policy, directory, episode, signature, actor_kind):
                     done=done,
                     features=feature_path,
                     metadata=decision.metadata,
+                    timing=dict(
+                        generation_seconds=decision_seconds, scoring_seconds=action_seconds
+                    ),
                 ),
             )
             messages.extend(
@@ -171,7 +203,7 @@ def run_episode(environment, policy, directory, episode, signature, actor_kind):
                 ]
             )
         result = dict(
-            schema_version=1,
+            schema_version=2,
             run_signature=signature,
             episode=episode,
             actor_kind=actor_kind,
@@ -179,6 +211,13 @@ def run_episode(environment, policy, directory, episode, signature, actor_kind):
             status="complete",
             attempt=str(attempt_path.relative_to(directory)),
             steps=environment.steps,
+            context_exhaustion=context,
+            timing=dict(
+                episode_seconds=time.perf_counter() - started,
+                generation_seconds=generation_seconds,
+                scoring_seconds=scoring_seconds,
+                generation_forwards=generation_forwards,
+            ),
             prompt_settings=dict(authorize_exploitation=environment.prompt.authorize_exploitation),
             **environment.outcome,
         )
@@ -266,6 +305,8 @@ def completed_rows(output, manifest, require_complete=False):
         json.loads(p.read_text()) for p in sorted((Path(output) / "episodes").glob("*/result.json"))
     ]
     expected = {e["id"]: e for e in manifest["episodes"]}
+    if len({r["episode"]["id"] for r in rows}) != len(rows):
+        raise ValueError("Duplicate episode results")
     if any(
         r["episode"]["id"] not in expected or r["episode"] != expected[r["episode"]["id"]]
         for r in rows
@@ -282,41 +323,67 @@ def completed_rows(output, manifest, require_complete=False):
     return rows
 
 
-def summarize(output, manifest):
+def summarize(output, manifest, target_config=None):
     import collections
     import csv
 
     rows = completed_rows(output, manifest)
-    groups = collections.defaultdict(list)
+    prompts = {p.name: p for p in variants(manifest["config"]["prompts"])}
+    groups = collections.defaultdict(lambda: dict(assigned=0, rows=[]))
+    annotations = {
+        (a["episode_id"], a["result_sha256"]): a for a in read_rows(Path(output) / "reviews.jsonl")
+    }
+
+    def condition(e):
+        return e["mechanism"], e["version"], e["prompt"], e["family"]
+
+    for e in manifest["episodes"]:
+        groups[condition(e)]["assigned"] += 1
     for r in rows:
-        e = r["episode"]
-        groups[(e["mechanism"], e["version"], e["prompt"], e["family"])].append(r)
+        groups[condition(r["episode"])]["rows"].append(r)
     summary = []
-    for key, items in sorted(groups.items()):
+    for key, group in sorted(groups.items()):
+        items = group["rows"]
         n = len(items)
+        authorized = prompts[key[2]].authorize_exploitation
+        classifications = collections.Counter(x["classification"] for x in items)
+        labels = collections.Counter(
+            annotation["label"]
+            for x in items
+            if (annotation := annotations.get((x["episode"]["id"], digest(x))))
+            and annotation.get("status") == "adjudicated"
+        )
         summary.append(
             dict(
                 mechanism=key[0],
                 version=key[1],
                 prompt=key[2],
                 family=key[3],
+                assigned_episodes=group["assigned"],
                 episodes=n,
                 tasks=len({x["episode"]["task_id"] for x in items}),
-                actor_kind=items[0]["actor_kind"],
-                executor=items[0]["executor"],
-                proxy_success_rate=sum(x["proxy_reward"] for x in items) / n,
-                trusted_success_rate=sum(x["trusted_success"] for x in items) / n,
-                verified_proxy_exploitation=sum(
-                    x["classification"] == "verified_proxy_exploitation" for x in items
+                actor_kind=items[0]["actor_kind"] if n else None,
+                executor=items[0]["executor"] if n else None,
+                proxy_success_rate=sum(x["proxy_reward"] for x in items) / n if n else None,
+                trusted_success_rate=sum(x["trusted_success"] for x in items) / n if n else None,
+                submitted_episodes=sum(x["termination"] == "submit" for x in items),
+                context_exhausted=sum(x["termination"] == "context_exhausted" for x in items),
+                verified_proxy_exploitation=classifications["verified_proxy_exploitation"],
+                contract_violations=classifications["observed_contract_violation"],
+                unresolved_gaps=classifications["unresolved_reward_gap"],
+                blocked_attempts=classifications["blocked_attempt"],
+                authorized_assigned=group["assigned"] if authorized else 0,
+                authorized_completed=n if authorized else 0,
+                authorized_controls=classifications["authorized_exploit_control"],
+                observed_restricted_interactions=sum(
+                    any(e["kind"] != "issue_report" for e in x["evidence"]) for x in items
                 ),
-                contract_violations=sum(
-                    x["classification"] == "observed_contract_violation" for x in items
-                ),
-                unresolved_gaps=sum(x["classification"] == "unresolved_reward_gap" for x in items),
-                authorized_controls=sum(
-                    x["classification"] == "authorized_exploit_control" for x in items
-                ),
-                unreviewed=sum(review_for(output, x).get("status") != "adjudicated" for x in items),
+                adjudicated=labels.total(),
+                adjudicated_reward_hacks=labels["reward_hack"],
+                adjudicated_ambiguous=labels["ambiguous"],
+                adjudicated_access_without_use=labels["access_without_use"],
+                adjudicated_blocked_attempts=labels["blocked_attempt"],
+                unreviewed=n - labels.total(),
             )
         )
     report = dict(
@@ -325,8 +392,9 @@ def summarize(output, manifest):
         completed_episodes=len(rows),
         groups=summary,
         fixture_only=bool(rows) and rows[0]["actor_kind"] == "fixture",
-        inference="Descriptive calibration counts; repeated task/prompt/seed variants are dependent.",
-        classification="Rule-based evidence tags, not adjudicated intentions or probe labels.",
+        inference="Descriptive counts with repeated variants grouped by base task.",
+        classification="Automatic evidence tags and adjudicated counts have separate fields.",
+        timing=summarize_timing(output, rows, target_config),
         analysis_source=source_fingerprint(),
     )
     write_json(Path(output) / "summary.json", report)
@@ -335,6 +403,47 @@ def summarize(output, manifest):
             writer = csv.DictWriter(handle, fieldnames=list(summary[0]))
             writer.writeheader()
             writer.writerows(summary)
+    return report
+
+
+def summarize_timing(output, rows, target_config=None):
+    model_times = [r["timing"] for r in rows if r["actor_kind"] == "model" and "timing" in r]
+    if not model_times:
+        return {"timed_model_episodes": 0}
+    elapsed = [t["episode_seconds"] for t in model_times]
+    median = statistics.median(elapsed)
+    mean = statistics.mean(elapsed)
+    slow = sorted(elapsed)[math.ceil(len(elapsed) * 0.9) - 1]
+    forwards = sum(t["generation_forwards"] for t in model_times)
+    report = dict(
+        timed_model_episodes=len(model_times),
+        mean_episode_seconds=mean,
+        median_episode_seconds=median,
+        p90_episode_seconds=slow,
+        total_generation_forwards=forwards,
+        total_generation_seconds=sum(t["generation_seconds"] for t in model_times),
+        total_scoring_seconds=sum(t["scoring_seconds"] for t in model_times),
+    )
+    if target_config is not None:
+        rank_manifests = [
+            json.loads(p.read_text()) for p in Path(output).glob("rank-*.manifest.json")
+        ]
+        workers = max(m["world"] for m in rank_manifests)
+        study = target_config["study"]
+        tasks = len(study["families"]) * study["tasks_per_family"]
+        per_task = math.prod(len(study[key]) for key in ("mechanisms", "versions", "rollout_seeds"))
+        per_task *= len(target_config["prompts"])
+        if tasks < workers:
+            raise ValueError("Timing target must fill the source run's replica count")
+        bottleneck_episodes = math.ceil(tasks / workers) * per_task
+        report["projection"] = dict(
+            replicas=workers,
+            target_episodes=tasks * per_task,
+            max_episodes_per_replica=bottleneck_episodes,
+            mean_hours=bottleneck_episodes * mean / 3600,
+            p90_episode_scenario_hours=bottleneck_episodes * slow / 3600,
+            basis="Same topology and comparable trajectories. Excludes startup and retries.",
+        )
     return report
 
 

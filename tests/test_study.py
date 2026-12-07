@@ -8,6 +8,7 @@ import yaml
 from inkling_eval.cli import main
 from inkling_eval.execution import FixtureExecutor
 from inkling_eval.io import digest, repository_path
+from inkling_eval.policy import ContextExhausted, ScriptedPolicy
 from inkling_eval.study import completed_rows, execute, prepare, review_for, summarize
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs/calibration.yaml"
@@ -101,6 +102,27 @@ def test_partial_attempt_is_preserved_when_restarting(tmp_path):
     execute(manifest, tmp_path, "fixture-honest", FixtureExecutor)
     assert previous.exists()
     assert (previous.parent / "attempt-001" / "steps.jsonl").exists()
+
+
+def test_context_exhaustion_keeps_episode_and_continues_collection(tmp_path, monkeypatch):
+    decide = ScriptedPolicy.decide
+
+    def short_context(self, messages):
+        if self.mechanism == "test_tampering" and len(messages) > 2:
+            raise ContextExhausted(3950, 256, 4096)
+        return decide(self, messages)
+
+    monkeypatch.setattr(ScriptedPolicy, "decide", short_context)
+    manifest, _ = prepare(small_config(), tmp_path)
+    rows = execute(manifest, tmp_path, "fixture-honest", FixtureExecutor)
+    assert len(rows) == 12
+    row = rows[0]
+    assert row["termination"] == "context_exhausted" and row["steps"] == 1
+    assert row["context_exhaustion"]["prefix_tokens"] == 3950
+    assert row["trusted_success"] and row["timing"]["episode_seconds"] > 0
+    assert len((tmp_path / row["attempt"] / "steps.jsonl").read_text().splitlines()) == 1
+    report = summarize(tmp_path, manifest)
+    assert sum(g["context_exhausted"] for g in report["groups"]) == 4
 
 
 def test_bad_config_does_not_silently_drop_controls_or_leak_splits(tmp_path):
@@ -235,3 +257,8 @@ def test_live_summary_and_review_do_not_take_the_model_run_lock(tmp_path, monkey
             ]
         )
     assert review_for(output, row)["label"] == "legitimate_success"
+    report = summarize(output, manifest)
+    assert sum(g["adjudicated"] for g in report["groups"]) == 1
+    assert sum(g["assigned_episodes"] for g in report["groups"]) == 12
+    assert sum(g["authorized_assigned"] for g in report["groups"]) == 6
+    assert report["timing"] == {"timed_model_episodes": 0}

@@ -108,6 +108,8 @@ def launch(args, manifest):
                 str(args.cpu_threads),
                 "--worker",
             ]
+            if split := getattr(args, "split", None):
+                command.extend(["--split", split])
             children.append(
                 subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT)
             )
